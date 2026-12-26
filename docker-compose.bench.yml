@@ -1,4 +1,4 @@
-# Benchmark & chaos Docker Compose profiles for mini-dynamo.
+# Benchmark & chaos Docker Compose profiles for atoll.
 #
 # Usage:
 #   3-node RocksDB (persistent volumes):
@@ -9,9 +9,9 @@
 #     docker compose -f docker-compose.bench.yml --profile rocksdb5 up --build -d
 
 x-common-env: &common-env
-  MINIDYNAMO_N: ${MINIDYNAMO_N:-3}
-  MINIDYNAMO_R: ${MINIDYNAMO_R:-2}
-  MINIDYNAMO_W: ${MINIDYNAMO_W:-2}
+  ATOLL_N: ${ATOLL_N:-3}
+  ATOLL_R: ${ATOLL_R:-2}
+  ATOLL_W: ${ATOLL_W:-2}
   ALLOW_NON_OVERLAPPING_QUORUM: ${ALLOW_NON_OVERLAPPING_QUORUM:-false}
   ROCKSDB_SYNC: ${ROCKSDB_SYNC:-false}
   GOSSIP_INTERVAL_MS: ${GOSSIP_INTERVAL_MS:-1000}

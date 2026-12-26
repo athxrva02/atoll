@@ -4,7 +4,7 @@ plugins {
     id 'io.spring.dependency-management' version '1.1.7'
 }
 
-group = 'com.minidynamo'
+group = 'io.atoll'
 version = '0.1.0-SNAPSHOT'
 
 java {
@@ -47,9 +47,9 @@ dependencies {
 
 tasks.register('runBench', JavaExec) {
     group = 'benchmark'
-    description = 'Runs the mini-dynamo Java 21 HdrHistogram benchmark harness'
+    description = 'Runs the atoll Java 21 HdrHistogram benchmark harness'
     classpath = sourceSets.bench.runtimeClasspath
-    mainClass = 'com.minidynamo.bench.BenchmarkRunner'
+    mainClass = 'io.atoll.bench.BenchmarkRunner'
 }
 
 tasks.register('printBenchClasspath') {

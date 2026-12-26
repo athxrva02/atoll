@@ -1,8 +1,8 @@
 <div align="center">
 
-# mini-dynamo
+# Atoll
 
-**A masterless, Dynamo-inspired distributed key-value store in Java 21 — backed by RocksDB, benchmarked with `HdrHistogram`, and verified under automated 5-node chaos.**
+**A masterless, Dynamo-inspired distributed key-value store in Java 21 — named after the ring-shaped coral island, backed by RocksDB, benchmarked with `HdrHistogram`, and verified under automated 5-node chaos.**
 
 [![Java 21](https://img.shields.io/badge/Java-21%20Virtual%20Threads-orange?logo=openjdk&logoColor=white)](https://openjdk.org/projects/jdk/21/)
 [![Spring Boot 3.4](https://img.shields.io/badge/Spring%20Boot-3.4-6DB33F?logo=springboot&logoColor=white)](https://spring.io/projects/spring-boot)
@@ -27,7 +27,7 @@
 </tr>
 </table>
 
-Most open-source implementations of the [Amazon Dynamo paper (SOSP 2007)](https://www.allthingsdistributed.com/files/amazon-dynamo-sosp2007.pdf) stop once a 3-node happy-path `curl` works. **mini-dynamo** goes all the way through **production systems engineering**:
+Most open-source implementations of the [Amazon Dynamo paper (SOSP 2007)](https://www.allthingsdistributed.com/files/amazon-dynamo-sosp2007.pdf) stop once a 3-node happy-path `curl` works. **Atoll** goes all the way through **production systems engineering**:
 
 - **Zero single point of failure:** Every node runs identical code—any node can coordinate reads, writes, and deletes over a consistent-hash ring (`128` vnodes/node) with tunable `(N, R, W)` quorums.
 - **Full Dynamo resilience stack:** Push-pull gossip failure detection (`ALIVE → SUSPECT → DEAD`), sloppy quorum fallback, coalesced hinted handoff, asynchronous read repair, 256-bucket Merkle-tree anti-entropy, and tombstone GC.
@@ -100,7 +100,7 @@ Instead of hand-waving fault tolerance, `make chaos` launches live **5-node Rock
 | **B2 · 3-vs-2 Partition (`R=1, W=1`)** *(non-overlapping eventual quorum)* | **100.0%** majority & minority | **0** unmerged keys | `100%` minority stale reads + 19 pre-partition 404s; converges `11.0%` → **100.0%** in **1,111 ms** (`215` buckets, `223` repairs) |
 | **C · Full 5-Node Rolling Restart** *(sequential `SIGTERM` → restart under live load)* | **100.0%** (`11,451/11,451` ok) | **0.0% loss** (`500/500` byte-exact) | All 5 nodes restarted in `28.5 s` with **100.0% replica convergence** |
 
-> **Honest Design Tradeoffs:** `mini-dynamo` faithfully implements Dynamo's **AP** model (sloppy quorum + Lamport LWW) rather than Raft/Paxos linearizability. During a 3-vs-2 partition, the 2-node minority remains writable and readable—explicitly trading away freshness (serving stale pre-partition reads) and discarding concurrent-write losers via deterministic `(lamportTs, coordinatorId)` tiebreak upon healing. Read [`DESIGN.md`](DESIGN.md) for full tradeoff notes.
+> **Honest Design Tradeoffs:** **Atoll** faithfully implements Dynamo's **AP** model (sloppy quorum + Lamport LWW) rather than Raft/Paxos linearizability. During a 3-vs-2 partition, the 2-node minority remains writable and readable—explicitly trading away freshness (serving stale pre-partition reads) and discarding concurrent-write losers via deterministic `(lamportTs, coordinatorId)` tiebreak upon healing. Read [`DESIGN.md`](DESIGN.md) for full tradeoff notes.
 
 ---
 
@@ -135,7 +135,7 @@ flowchart LR
 | **Hinted Handoff** | `HintStore.java`, `HintDeliveryService.java` | LWW-coalesced per `(owner, key)` hints with TTL retention and automatic delivery on revival |
 | **Anti-Entropy & GC** | `MerkleTree.java`, `AntiEntropyService.java`, `TombstoneGcService.java` | 256-bucket heap-array Merkle trees over co-owned ranges; root-hash short-circuit when in sync |
 | **Storage Engine** | `RocksDbStorageEngine.java`, `InMemoryStorageEngine.java` | Pluggable `StorageEngine` contract; 256-stripe locks, compact binary codec, configurable `fsync` |
-| **Observability** | `DynamoMetrics.java`, `AdminController.java` | Micrometer p50/p95/p99 timers, Prometheus scrape endpoint, live topology & convergence digest API |
+| **Observability** | `AtollMetrics.java`, `AdminController.java` | Micrometer p50/p95/p99 timers, Prometheus scrape endpoint, live topology & convergence digest API |
 
 ---
 
@@ -158,10 +158,10 @@ make down
 
 # Option B: Native local 5-node RocksDB cluster (no Docker required, ports 8081–8085)
 NODES=5 STORAGE_ENGINE=rocksdb ./scripts/cluster-local.sh up
-curl -X PUT -d 'hello-dynamo' http://127.0.0.1:8081/kv/greeting
+curl -X PUT -d 'hello-atoll' http://127.0.0.1:8081/kv/greeting
 curl http://127.0.0.1:8084/kv/greeting          # Read from a different coordinator
 curl http://127.0.0.1:8081/admin/status | jq    # Inspect ring, hints, RocksDB stats & counters
-curl http://127.0.0.1:8081/actuator/prometheus | grep minidynamo_
+curl http://127.0.0.1:8081/actuator/prometheus | grep atoll_
 ./scripts/cluster-local.sh down
 ```
 
@@ -184,20 +184,20 @@ make charts       # Regenerates all 4 SVG charts in docs/benchmarks/ (requires P
 | `DELETE /kv/{key}` | Writes LWW tombstone (`200 OK`, `503` if `W` unreachable) |
 | `GET /admin/status` | Live node ID, `(N, R, W)`, membership table, pending hints, RocksDB stats & metric counters |
 | `GET /admin/records?prefix=...` | Per-key `(lamportTs, coordinatorId, deleted, valueHash)` digest for convergence audits |
-| `GET /actuator/prometheus` | Prometheus metrics (`minidynamo_requests_seconds`, `minidynamo_replica_rpc_seconds`, hints, gossip, anti-entropy) |
+| `GET /actuator/prometheus` | Prometheus metrics (`atoll_requests_seconds`, `atoll_replica_rpc_seconds`, hints, gossip, anti-entropy) |
 
 <details>
 <summary><b>⚙️ Environment Variables & Docker Bench Profiles</b></summary>
 <br/>
 
-All settings bind cleanly through [`MiniDynamoProperties.java`](src/main/java/com/minidynamo/config/MiniDynamoProperties.java):
+All settings bind cleanly through [`AtollProperties.java`](src/main/java/com/atoll/config/AtollProperties.java):
 
 | Variable | Default | Description |
 |---|---|---|
 | `NODE_ID` | *(required)* | Unique node identifier & LWW tiebreak ID |
 | `ADVERTISE_HOST` | `NODE_ID` | Routable host/IP advertised in gossip (useful for multi-JVM `127.0.0.1` runs) |
 | `SEEDS` | `""` | Comma-separated `host:port` seed nodes |
-| `MINIDYNAMO_N` / `R` / `W` | `3` / `2` / `2` | Replication factor and read/write quorum sizes |
+| `ATOLL_N` / `R` / `W` | `3` / `2` / `2` | Replication factor and read/write quorum sizes |
 | `ALLOW_NON_OVERLAPPING_QUORUM` | `false` | Allows `R + W <= N` (e.g., `(3,1,1)` eventual consistency benchmarks) |
 | `STORAGE_ENGINE` | `rocksdb` | `rocksdb` or `inmemory` |
 | `ROCKSDB_SYNC` | `false` | Enables `fsync` per write on RocksDB WAL |

@@ -33,15 +33,15 @@ management:
     tags:
       node: ${NODE_ID:unknown}
 
-minidynamo:
+atoll:
   node-id: ${NODE_ID:}
   advertise-host: ${ADVERTISE_HOST:}
   data-dir: ${DATA_DIR:data}
   seeds: ${SEEDS:}
-  n: ${MINIDYNAMO_N:3}
-  r: ${MINIDYNAMO_R:2}
-  w: ${MINIDYNAMO_W:2}
-  vnodes: ${MINIDYNAMO_VNODES:128}
+  n: ${ATOLL_N:3}
+  r: ${ATOLL_R:2}
+  w: ${ATOLL_W:2}
+  vnodes: ${ATOLL_VNODES:128}
   storage-engine: ${STORAGE_ENGINE:rocksdb}
   rocksdb-sync: ${ROCKSDB_SYNC:false}
   allow-non-overlapping-quorum: ${ALLOW_NON_OVERLAPPING_QUORUM:false}

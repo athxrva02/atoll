@@ -21,7 +21,7 @@ trap cleanup EXIT
 
 run_chaos() {
   # shellcheck disable=SC2086
-  "$JAVA_HOME/bin/java" -cp "$BENCH_CP" com.minidynamo.bench.ChaosRunner \
+  "$JAVA_HOME/bin/java" -cp "$BENCH_CP" io.atoll.bench.ChaosRunner \
     "--out-dir=$OUT_DIR" \
     "--cluster-script=$ROOT_DIR/scripts/cluster-local.sh" \
     "$@"
@@ -30,7 +30,7 @@ run_chaos() {
 echo ""
 echo "=== [1/5] Scenario A: Single-Node SIGKILL & Hinted Handoff Recovery (5-node RocksDB, N=3 R=2 W=2) ==="
 # Long anti-entropy interval isolates hinted handoff as the recovery mechanism.
-NODES=5 STORAGE_ENGINE=rocksdb MINIDYNAMO_N=3 MINIDYNAMO_R=2 MINIDYNAMO_W=2 \
+NODES=5 STORAGE_ENGINE=rocksdb ATOLL_N=3 ATOLL_R=2 ATOLL_W=2 \
   GOSSIP_INTERVAL_MS=500 FAILURE_TIMEOUT_MS=2000 ANTI_ENTROPY_INTERVAL_MS=60000 \
   "$ROOT_DIR/scripts/cluster-local.sh" up
 run_chaos --scenario=scenario-a
@@ -39,7 +39,7 @@ run_chaos --scenario=scenario-a
 echo ""
 echo "=== [2/5] Scenario B1: 3-vs-2 Network Partition & Merkle Anti-Entropy (N=3, R=2, W=2) ==="
 # Short hint retention (4s) forces hints to expire during partition so Merkle anti-entropy must converge!
-NODES=5 STORAGE_ENGINE=rocksdb MINIDYNAMO_N=3 MINIDYNAMO_R=2 MINIDYNAMO_W=2 \
+NODES=5 STORAGE_ENGINE=rocksdb ATOLL_N=3 ATOLL_R=2 ATOLL_W=2 \
   GOSSIP_INTERVAL_MS=500 FAILURE_TIMEOUT_MS=1500 ANTI_ENTROPY_INTERVAL_MS=1000 \
   HINT_RETENTION_MS=4000 CHAOS_ENABLED=true \
   "$ROOT_DIR/scripts/cluster-local.sh" up
@@ -48,7 +48,7 @@ run_chaos --scenario=scenario-b --r=2 --w=2 --tag=r2w2
 
 echo ""
 echo "=== [3/5] Scenario B2: 3-vs-2 Network Partition & Merkle Anti-Entropy (N=3, R=1, W=1) ==="
-NODES=5 STORAGE_ENGINE=rocksdb MINIDYNAMO_N=3 MINIDYNAMO_R=1 MINIDYNAMO_W=1 \
+NODES=5 STORAGE_ENGINE=rocksdb ATOLL_N=3 ATOLL_R=1 ATOLL_W=1 \
   ALLOW_NON_OVERLAPPING_QUORUM=true \
   GOSSIP_INTERVAL_MS=500 FAILURE_TIMEOUT_MS=1500 ANTI_ENTROPY_INTERVAL_MS=1000 \
   HINT_RETENTION_MS=4000 CHAOS_ENABLED=true \
@@ -58,7 +58,7 @@ run_chaos --scenario=scenario-b --r=1 --w=1 --tag=r1w1
 
 echo ""
 echo "=== [4/5] Scenario C: Rolling Restart & RocksDB Crash Durability (5-node RocksDB) ==="
-NODES=5 STORAGE_ENGINE=rocksdb MINIDYNAMO_N=3 MINIDYNAMO_R=2 MINIDYNAMO_W=2 \
+NODES=5 STORAGE_ENGINE=rocksdb ATOLL_N=3 ATOLL_R=2 ATOLL_W=2 \
   GOSSIP_INTERVAL_MS=500 FAILURE_TIMEOUT_MS=2000 ANTI_ENTROPY_INTERVAL_MS=2000 \
   "$ROOT_DIR/scripts/cluster-local.sh" up
 run_chaos --scenario=scenario-c
@@ -66,13 +66,13 @@ run_chaos --scenario=scenario-c
 
 echo ""
 echo "=== [5/5] Scenario D: Straggler Latency/Jitter Injection (R=2,W=2 vs R=3,W=1) ==="
-NODES=5 STORAGE_ENGINE=rocksdb MINIDYNAMO_N=3 MINIDYNAMO_R=2 MINIDYNAMO_W=2 \
+NODES=5 STORAGE_ENGINE=rocksdb ATOLL_N=3 ATOLL_R=2 ATOLL_W=2 \
   CHAOS_ENABLED=true \
   "$ROOT_DIR/scripts/cluster-local.sh" up
 run_chaos --scenario=scenario-d --r=2 --w=2 --tag=r2w2
 "$ROOT_DIR/scripts/cluster-local.sh" down
 
-NODES=5 STORAGE_ENGINE=rocksdb MINIDYNAMO_N=3 MINIDYNAMO_R=3 MINIDYNAMO_W=1 \
+NODES=5 STORAGE_ENGINE=rocksdb ATOLL_N=3 ATOLL_R=3 ATOLL_W=1 \
   CHAOS_ENABLED=true \
   "$ROOT_DIR/scripts/cluster-local.sh" up
 run_chaos --scenario=scenario-d --r=3 --w=1 --tag=r3w1

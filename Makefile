@@ -1,4 +1,4 @@
-# mini-dynamo — common flows. JDK 21 is pinned for Gradle invocations.
+# atoll — common flows. JDK 21 is pinned for Gradle invocations.
 # Prefer the Homebrew openjdk@21 (keg-only, so `java_home -v 21` can't see it and would
 # silently fall back to a newer JDK); otherwise let java_home resolve a registered 21.
 JDK21_BREW := /opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home

@@ -1,6 +1,6 @@
 # DESIGN
 
-Decisions and tradeoffs for mini-dynamo. Filled in per tier as architecture
+Decisions and tradeoffs for atoll. Filled in per tier as architecture
 lands. The authoritative feature/design definition is [`docs/spec.md`](docs/spec.md).
 
 ## Why LWW instead of vector clocks

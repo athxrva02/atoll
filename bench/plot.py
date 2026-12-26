@@ -95,7 +95,7 @@ def plot_before_after(base: dict[str, dict[str, str]], opt: dict[str, dict[str, 
 
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(13.5, 5.2), dpi=140)
     fig.suptitle(
-        "mini-dynamo Systems Optimization: Baseline vs. Optimized (3-Node Cluster, N=3 R=2 W=2)",
+        "Atoll Systems Optimization: Baseline vs. Optimized (3-Node Cluster, N=3 R=2 W=2)",
         fontsize=13.5, fontweight="bold", y=0.98,
     )
 

@@ -1,4 +1,4 @@
-# 3-node mini-dynamo cluster. Each node runs the identical image; SEEDS enumerates every
+# 3-node atoll cluster. Each node runs the identical image; SEEDS enumerates every
 # node (Tier 1 static membership). Service names double as node ids / hostnames.
 services:
   node1:

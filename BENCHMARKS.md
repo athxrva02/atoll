@@ -1,4 +1,4 @@
-# mini-dynamo Benchmarks & Chaos Verification
+# Atoll Benchmarks & Chaos Verification
 
 Every number and chart in this document comes from actual logged runs on the hardware below using reproducible harnesses (`make bench`, `make bench-warm`, `make chaos`, `make charts`). Raw CSV/JSON outputs are checked into [`docs/benchmarks/`](docs/benchmarks/).
 
@@ -12,7 +12,7 @@ Every number and chart in this document comes from actual logged runs on the har
 | **OS** | macOS (`Darwin 27.3.0 arm64`) |
 | **JDK** | OpenJDK 21.0.8 LTS (Amazon Corretto `21.0.8+9-LTS`) |
 | **Cluster Topology** | 3-node and 5-node independent JVM processes (`-Xms256m -Xmx512m` per node) communicating over loopback TCP (`127.0.0.1:8081..8085`). Running real multi-JVM processes directly on macOS avoids Docker Desktop VirtioFS I/O distortion for RocksDB; equivalent Docker Compose profiles are provided in [`docker-compose.bench.yml`](docker-compose.bench.yml). |
-| **Load Generator** | Java 21 virtual-thread client ([`BenchmarkRunner.java`](bench/src/com/minidynamo/bench/BenchmarkRunner.java)) using `java.net.http.HttpClient` (HTTP/1.1 keep-alive) round-robining across all cluster coordinators, recording microsecond-precision [`HdrHistogram`](https://hdrhistogram.org/) distributions (`1 µs – 60 s`, 3 sig figs). |
+| **Load Generator** | Java 21 virtual-thread client ([`BenchmarkRunner.java`](bench/src/com/atoll/bench/BenchmarkRunner.java)) using `java.net.http.HttpClient` (HTTP/1.1 keep-alive) round-robining across all cluster coordinators, recording microsecond-precision [`HdrHistogram`](https://hdrhistogram.org/) distributions (`1 µs – 60 s`, 3 sig figs). |
 | **Keyspace & Workloads** | 2,000 preloaded keys (`256 B` and `4 KB` payloads); **YCSB-A** (50% GET / 50% PUT), **YCSB-B** (95% GET / 5% PUT), **Write-Only** (100% PUT); **Uniform** and **Scrambled Zipfian (`θ = 0.99`)** distributions. |
 | **Measurement Windows** | Before/After suite: `4 s` warmup + `10 s` measured window (`10k–115k` ops/point). Steady-state Tradeoff Study (`warm-study/`): `15 s` C2 JIT warmup + `12 s` measured window per freshly started cluster. |
 
@@ -104,7 +104,7 @@ Because freshly restarted Spring Boot JVMs still incur HotSpot C2 JIT compilatio
 
 ## 5. Automated Chaos & Jepsen-Style Convergence Suite
 
-All chaos scenarios run automatically against live **5-node RocksDB clusters** (`make chaos`, [`ChaosRunner.java`](bench/src/com/minidynamo/bench/ChaosRunner.java)) with full per-replica version verification via `GET /admin/records`.
+All chaos scenarios run automatically against live **5-node RocksDB clusters** (`make chaos`, [`ChaosRunner.java`](bench/src/com/atoll/bench/ChaosRunner.java)) with full per-replica version verification via `GET /admin/records`.
 
 ### Scenario A — Single-Node `SIGKILL`, Sloppy Quorum & Hinted Handoff
 
@@ -132,7 +132,7 @@ All chaos scenarios run automatically against live **5-node RocksDB clusters** (
 | **Anti-Entropy Convergence Time** | **1,659 ms** | **1,111 ms** |
 | **Merkle Buckets Synced / Keys Repaired** | 188 buckets / 191 repairs | 215 buckets / 223 repairs |
 
-> **Honest CAP tradeoff documented:** Because `mini-dynamo` implements Dynamo's **AP sloppy quorum** (rather than Raft/Paxos majority consensus), even a 2-node minority can satisfy `W=2` and `R=2` during a 3-vs-2 split. That preserves **100% availability on both sides**, at the explicit cost of **100% stale reads on the minority for majority-updated keys** and silent LWW tiebreak overwrite of concurrent partition writes upon healing. Under `(R=1, W=1)`, 19 pre-partition keys weren't even present on `{4,5}` yet (returning 404 on the minority), illustrating why `R+W > N` is enforced by default.
+> **Honest CAP tradeoff documented:** Because `atoll` implements Dynamo's **AP sloppy quorum** (rather than Raft/Paxos majority consensus), even a 2-node minority can satisfy `W=2` and `R=2` during a 3-vs-2 split. That preserves **100% availability on both sides**, at the explicit cost of **100% stale reads on the minority for majority-updated keys** and silent LWW tiebreak overwrite of concurrent partition writes upon healing. Under `(R=1, W=1)`, 19 pre-partition keys weren't even present on `{4,5}` yet (returning 404 on the minority), illustrating why `R+W > N` is enforced by default.
 
 ### Scenario C — Rolling Restart & RocksDB Crash Durability
 

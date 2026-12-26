@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Manages a real multi-JVM mini-dynamo cluster on 127.0.0.1:8081..808N using the built bootJar.
+# Manages a real multi-JVM atoll cluster on 127.0.0.1:8081..808N using the built bootJar.
 # Each node runs as an independent JVM process (-Xms256m -Xmx512m) with its own RocksDB dir and TCP port.
 set -euo pipefail
 
@@ -7,15 +7,15 @@ ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 JDK21_BREW="/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home"
 JAVA_HOME="${JAVA_HOME:-$([ -d "$JDK21_BREW" ] && echo "$JDK21_BREW" || /usr/libexec/java_home -v 21)}"
 JAVA_BIN="$JAVA_HOME/bin/java"
-JAR_PATH="$ROOT_DIR/build/libs/mini-dynamo-0.1.0-SNAPSHOT.jar"
+JAR_PATH="$ROOT_DIR/build/libs/atoll-0.1.0-SNAPSHOT.jar"
 
-STATE_DIR="${CLUSTER_STATE_DIR:-/tmp/minidynamo-local-cluster}"
+STATE_DIR="${CLUSTER_STATE_DIR:-/tmp/atoll-local-cluster}"
 NODES="${NODES:-3}"
 STORAGE_ENGINE="${STORAGE_ENGINE:-rocksdb}"
 ROCKSDB_SYNC="${ROCKSDB_SYNC:-false}"
-MINIDYNAMO_N="${MINIDYNAMO_N:-3}"
-MINIDYNAMO_R="${MINIDYNAMO_R:-2}"
-MINIDYNAMO_W="${MINIDYNAMO_W:-2}"
+ATOLL_N="${ATOLL_N:-3}"
+ATOLL_R="${ATOLL_R:-2}"
+ATOLL_W="${ATOLL_W:-2}"
 ALLOW_NON_OVERLAPPING_QUORUM="${ALLOW_NON_OVERLAPPING_QUORUM:-false}"
 GOSSIP_INTERVAL_MS="${GOSSIP_INTERVAL_MS:-1000}"
 ANTI_ENTROPY_INTERVAL_MS="${ANTI_ENTROPY_INTERVAL_MS:-1000}"
@@ -47,9 +47,9 @@ start_node() {
   DATA_DIR="$STATE_DIR/data" \
   STORAGE_ENGINE="$STORAGE_ENGINE" \
   ROCKSDB_SYNC="$ROCKSDB_SYNC" \
-  MINIDYNAMO_N="$MINIDYNAMO_N" \
-  MINIDYNAMO_R="$MINIDYNAMO_R" \
-  MINIDYNAMO_W="$MINIDYNAMO_W" \
+  ATOLL_N="$ATOLL_N" \
+  ATOLL_R="$ATOLL_R" \
+  ATOLL_W="$ATOLL_W" \
   ALLOW_NON_OVERLAPPING_QUORUM="$ALLOW_NON_OVERLAPPING_QUORUM" \
   GOSSIP_INTERVAL_MS="$GOSSIP_INTERVAL_MS" \
   ANTI_ENTROPY_INTERVAL_MS="$ANTI_ENTROPY_INTERVAL_MS" \
@@ -110,9 +110,9 @@ case "$cmd" in
 NODES=$NODES
 STORAGE_ENGINE=$STORAGE_ENGINE
 ROCKSDB_SYNC=$ROCKSDB_SYNC
-MINIDYNAMO_N=$MINIDYNAMO_N
-MINIDYNAMO_R=$MINIDYNAMO_R
-MINIDYNAMO_W=$MINIDYNAMO_W
+ATOLL_N=$ATOLL_N
+ATOLL_R=$ATOLL_R
+ATOLL_W=$ATOLL_W
 ALLOW_NON_OVERLAPPING_QUORUM=$ALLOW_NON_OVERLAPPING_QUORUM
 GOSSIP_INTERVAL_MS=$GOSSIP_INTERVAL_MS
 ANTI_ENTROPY_INTERVAL_MS=$ANTI_ENTROPY_INTERVAL_MS
@@ -128,7 +128,7 @@ EOF
     done
     # Allow one gossip interval so every node sees all peers ALIVE.
     sleep 1.2
-    echo "Started ${NODES}-node cluster (${STORAGE_ENGINE}, N=${MINIDYNAMO_N}, R=${MINIDYNAMO_R}, W=${MINIDYNAMO_W}, sync=${ROCKSDB_SYNC}) on 8081..$((8080 + NODES))"
+    echo "Started ${NODES}-node cluster (${STORAGE_ENGINE}, N=${ATOLL_N}, R=${ATOLL_R}, W=${ATOLL_W}, sync=${ROCKSDB_SYNC}) on 8081..$((8080 + NODES))"
     ;;
   down)
     if [ -d "$STATE_DIR/pids" ]; then
