@@ -1,10 +1,16 @@
-# atoll — common flows. JDK 21 is pinned for Gradle invocations.
-# Prefer the Homebrew openjdk@21 (keg-only, so `java_home -v 21` can't see it and would
-# silently fall back to a newer JDK); otherwise let java_home resolve a registered 21.
-JDK21_BREW := /opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home
-export JAVA_HOME := $(shell [ -d $(JDK21_BREW) ] && echo $(JDK21_BREW) || /usr/libexec/java_home -v 21)
+# Atoll — cross-platform (macOS + Linux) developer workflows.
+# On macOS, automatically pins JDK 21 (preferring keg-only Homebrew openjdk@21).
+# On Linux, respects the environment's JAVA_HOME / PATH.
+UNAME_S := $(shell uname -s)
+ifeq ($(UNAME_S),Darwin)
+  JDK21_BREW := /opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home
+  DETECTED_JDK21 := $(shell [ -d "$(JDK21_BREW)" ] && echo "$(JDK21_BREW)" || /usr/libexec/java_home -v 21 2>/dev/null || true)
+  ifneq ($(DETECTED_JDK21),)
+    export JAVA_HOME := $(DETECTED_JDK21)
+  endif
+endif
 
-.PHONY: build test up down kill-node demo demo-resilience bench bench-baseline bench-warm chaos charts
+.PHONY: build test up up-prebuilt down kill-node demo demo-resilience bench bench-baseline bench-warm chaos charts
 
 build:
 	./gradlew build
@@ -14,6 +20,10 @@ test:
 
 up:
 	docker compose up --build -d
+
+# Instant 3-node cluster using the pre-built multi-arch GHCR image (no local Java/Gradle build)
+up-prebuilt:
+	docker compose -f docker-compose.quickstart.yml up -d
 
 down:
 	docker compose down

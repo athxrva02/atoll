@@ -1,0 +1,48 @@
+# Instant 3-node Atoll cluster using the pre-built multi-arch (amd64 + arm64) GHCR image.
+# No git clone, no Java, no Gradle build required:
+#   curl -fsSLO https://raw.githubusercontent.com/athxrva02/atoll/main/docker-compose.quickstart.yml
+#   docker compose -f docker-compose.quickstart.yml up -d
+services:
+  node1:
+    image: ghcr.io/athxrva02/atoll:latest
+    environment:
+      NODE_ID: node1
+      SEEDS: node1:8080,node2:8080,node3:8080
+      STORAGE_ENGINE: rocksdb
+      DATA_DIR: /data
+      JAVA_TOOL_OPTIONS: "-Xms256m -Xmx512m"
+    volumes:
+      - atoll_node1_data:/data
+    ports:
+      - "8081:8080"
+
+  node2:
+    image: ghcr.io/athxrva02/atoll:latest
+    environment:
+      NODE_ID: node2
+      SEEDS: node1:8080,node2:8080,node3:8080
+      STORAGE_ENGINE: rocksdb
+      DATA_DIR: /data
+      JAVA_TOOL_OPTIONS: "-Xms256m -Xmx512m"
+    volumes:
+      - atoll_node2_data:/data
+    ports:
+      - "8082:8080"
+
+  node3:
+    image: ghcr.io/athxrva02/atoll:latest
+    environment:
+      NODE_ID: node3
+      SEEDS: node1:8080,node2:8080,node3:8080
+      STORAGE_ENGINE: rocksdb
+      DATA_DIR: /data
+      JAVA_TOOL_OPTIONS: "-Xms256m -Xmx512m"
+    volumes:
+      - atoll_node3_data:/data
+    ports:
+      - "8083:8080"
+
+volumes:
+  atoll_node1_data:
+  atoll_node2_data:
+  atoll_node3_data:

@@ -54,5 +54,10 @@ class ObservabilityTest {
         assertThat(prom.getBody()).contains("atoll_requests_seconds");
         assertThat(prom.getBody()).contains("atoll_hints_pending");
         assertThat(prom.getBody()).contains("atoll_gossip_alive_nodes");
+
+        ResponseEntity<String> openapi = http.getForEntity("/openapi.yaml", String.class);
+        assertThat(openapi.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(openapi.getBody()).contains("openapi: 3.1.0");
+        assertThat(openapi.getBody()).contains("/kv/{key}:");
     }
 }

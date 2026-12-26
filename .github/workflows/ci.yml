@@ -1,0 +1,61 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-verify:
+    name: Build, Test & Live 3-Node CLI Smoke (Ubuntu + JDK 21)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+
+      - name: Build, run all unit/integration tests & compile bench harness
+        run: |
+          chmod +x gradlew scripts/*.sh cli/atoll
+          ./gradlew build compileBenchJava --no-daemon
+
+      - name: Live 3-node RocksDB cluster & CLI end-to-end smoke test
+        run: |
+          trap './scripts/cluster-local.sh down || true' EXIT
+          NODES=3 STORAGE_ENGINE=rocksdb ./scripts/cluster-local.sh up
+
+          ./cli/atoll health
+          ./cli/atoll status
+
+          # Write with explicit quorum + metadata headers
+          ./cli/atoll put hello "world-from-ci" -w 2 --meta
+          [ "$(./cli/atoll get hello -r 2)" = "world-from-ci" ]
+          ./cli/atoll head hello -r 2
+
+          # Verify OpenAPI spec served live
+          curl -fsS http://127.0.0.1:8081/openapi.yaml | grep -q "openapi: 3.1.0"
+
+          # Verify automatic CLI coordinator failover when node1 dies
+          ./scripts/cluster-local.sh kill-node 1 KILL
+          [ "$(./cli/atoll get hello -r 2)" = "world-from-ci" ]
+          ./cli/atoll put after-kill "survived" -w 2
+          [ "$(./cli/atoll get after-kill -r 2)" = "survived" ]
+
+          # Verify delete & 404
+          ./cli/atoll del hello -w 2
+          if ./cli/atoll get hello -r 2 >/dev/null 2>&1; then
+            echo "ERROR: deleted key still returned 200"
+            exit 1
+          fi
+          echo "All live 3-node CLI & failover checks passed!"

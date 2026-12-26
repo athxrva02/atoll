@@ -1,12 +1,15 @@
-# 3-node atoll cluster. Each node runs the identical image; SEEDS enumerates every
-# node (Tier 1 static membership). Service names double as node ids / hostnames.
+# 3-node Atoll cluster built from local source with persistent RocksDB volumes.
+# For an instant zero-build start using the pre-built GHCR image, use docker-compose.quickstart.yml.
 services:
   node1:
     build: .
     environment:
       NODE_ID: node1
       SEEDS: node1:8080,node2:8080,node3:8080
-      STORAGE_ENGINE: inmemory
+      STORAGE_ENGINE: ${STORAGE_ENGINE:-rocksdb}
+      DATA_DIR: /data
+    volumes:
+      - node1_data:/data
     ports:
       - "8081:8080"
 
@@ -15,7 +18,10 @@ services:
     environment:
       NODE_ID: node2
       SEEDS: node1:8080,node2:8080,node3:8080
-      STORAGE_ENGINE: inmemory
+      STORAGE_ENGINE: ${STORAGE_ENGINE:-rocksdb}
+      DATA_DIR: /data
+    volumes:
+      - node2_data:/data
     ports:
       - "8082:8080"
 
@@ -24,6 +30,14 @@ services:
     environment:
       NODE_ID: node3
       SEEDS: node1:8080,node2:8080,node3:8080
-      STORAGE_ENGINE: inmemory
+      STORAGE_ENGINE: ${STORAGE_ENGINE:-rocksdb}
+      DATA_DIR: /data
+    volumes:
+      - node3_data:/data
     ports:
       - "8083:8080"
+
+volumes:
+  node1_data:
+  node2_data:
+  node3_data:

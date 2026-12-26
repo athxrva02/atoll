@@ -4,10 +4,9 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
-JDK21_BREW="/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home"
-JAVA_HOME="${JAVA_HOME:-$([ -d "$JDK21_BREW" ] && echo "$JDK21_BREW" || /usr/libexec/java_home -v 21)}"
-JAVA_BIN="$JAVA_HOME/bin/java"
-JAR_PATH="$ROOT_DIR/build/libs/atoll-0.1.0-SNAPSHOT.jar"
+# shellcheck disable=SC1091
+source "$ROOT_DIR/scripts/_java21.sh"
+JAR_PATH="$(ls -1 "$ROOT_DIR"/build/libs/atoll-*.jar 2>/dev/null | grep -v -- '-plain\.jar$' | head -n 1 || true)"
 
 STATE_DIR="${CLUSTER_STATE_DIR:-/tmp/atoll-local-cluster}"
 NODES="${NODES:-3}"

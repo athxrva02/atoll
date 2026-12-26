@@ -8,8 +8,8 @@ ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 OUT_DIR="$ROOT_DIR/docs/benchmarks/$PHASE"
 CSV_FILE="$OUT_DIR/results.csv"
 
-JDK21_BREW="/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home"
-export JAVA_HOME="${JAVA_HOME:-$([ -d "$JDK21_BREW" ] && echo "$JDK21_BREW" || /usr/libexec/java_home -v 21)}"
+# shellcheck disable=SC1091
+source "$ROOT_DIR/scripts/_java21.sh"
 
 WARMUP_SEC="${WARMUP_SEC:-4}"
 DURATION_SEC="${DURATION_SEC:-10}"
@@ -28,7 +28,7 @@ cat >"$OUT_DIR/environment.json" <<EOF
   "cpuCores": $(sysctl -n hw.ncpu 2>/dev/null || nproc),
   "ramBytes": $(sysctl -n hw.memsize 2>/dev/null || echo 0),
   "os": "$(uname -srm)",
-  "javaVersion": "$("$JAVA_HOME/bin/java" -version 2>&1 | head -n 1 | tr -d '"')",
+  "javaVersion": "$("$JAVA_BIN" -version 2>&1 | head -n 1 | tr -d '"')",
   "nodeJvmFlags": "-Xms256m -Xmx512m",
   "warmupSec": $WARMUP_SEC,
   "durationSec": $DURATION_SEC,
@@ -48,7 +48,7 @@ if [ -z "$BENCH_CP" ]; then
 else
   BENCH_RUN() {
     # shellcheck disable=SC2086
-    "$JAVA_HOME/bin/java" -cp "$BENCH_CP" io.atoll.bench.BenchmarkRunner $*
+    "$JAVA_BIN" -cp "$BENCH_CP" io.atoll.bench.BenchmarkRunner $*
   }
 fi
 

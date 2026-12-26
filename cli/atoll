@@ -1,0 +1,297 @@
+#!/usr/bin/env python3
+"""
+atoll — Zero-dependency CLI client for Atoll distributed KV clusters.
+
+Supports automatic multi-node coordinator failover, per-request quorum overrides
+(-r / -w), Lamport version metadata inspection, and live cluster topology views.
+
+Install anywhere:
+  curl -fsSL https://raw.githubusercontent.com/athxrva02/atoll/main/cli/atoll -o /usr/local/bin/atoll
+  chmod +x /usr/local/bin/atoll
+"""
+from __future__ import annotations
+
+import argparse
+import concurrent.futures
+import json
+import os
+import sys
+import urllib.error
+import urllib.parse
+import urllib.request
+
+VERSION = "1.0.0"
+DEFAULT_NODES = "http://127.0.0.1:8081,http://127.0.0.1:8082,http://127.0.0.1:8083"
+
+
+def parse_nodes(raw: str) -> list[str]:
+    nodes = [n.strip().rstrip("/") for n in raw.split(",") if n.strip()]
+    return [n if "://" in n else f"http://{n}" for n in nodes]
+
+
+def kv_url(base: str, key: str, param_name: str | None = None, param_val: int | None = None) -> str:
+    encoded = urllib.parse.quote(key, safe="")
+    url = f"{base}/kv/{encoded}"
+    if param_name and param_val is not None:
+        url += f"?{param_name}={param_val}"
+    return url
+
+
+def request_with_failover(
+    nodes: list[str],
+    method: str,
+    path_fn,
+    data: bytes | None = None,
+    timeout: float = 5.0,
+):
+    """Tries coordinators in order; fails over automatically on connection/timeout errors."""
+    last_err: Exception | None = None
+    for idx, base in enumerate(nodes):
+        url = path_fn(base)
+        req = urllib.request.Request(url, data=data, method=method)
+        if data is not None:
+            req.add_header("Content-Type", "application/octet-stream")
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                return base, resp.status, dict(resp.headers.items()), resp.read()
+        except urllib.error.HTTPError as e:
+            body = e.read()
+            # 4xx (e.g. 404 Not Found, 400 Bad Request) is an authoritative response, don't retry.
+            # 503 QuorumNotMet on one node may succeed on another healthy coordinator if partitioned;
+            # retry next node if available, else return the 503 response.
+            if e.code < 500 or idx == len(nodes) - 1:
+                return base, e.code, dict(e.headers.items()), body
+            last_err = e
+        except (urllib.error.URLError, TimeoutError, OSError) as e:
+            last_err = e
+            continue
+    print(f"error: all coordinators unreachable ({', '.join(nodes)}): {last_err}", file=sys.stderr)
+    sys.exit(2)
+
+
+def print_meta(node: str, headers: dict[str, str], stream=sys.stderr) -> None:
+    lower = {k.lower(): v for k, v in headers.items()}
+    ts = lower.get("x-atoll-lamport-ts", "?")
+    coord = lower.get("x-atoll-coordinator", "?")
+    quorum = lower.get("x-atoll-quorum", "?")
+    etag = lower.get("etag", "?")
+    print(f"[via {node}] etag={etag} ts={ts} coordinator={coord} quorum={quorum}", file=stream)
+
+
+def cmd_put(args, nodes: list[str]) -> int:
+    if args.file:
+        with open(args.file, "rb") as f:
+            payload = f.read()
+    elif args.value == "-":
+        payload = sys.stdin.buffer.read()
+    elif args.value is not None:
+        payload = args.value.encode("utf-8")
+    else:
+        print("error: provide a <value>, '-', or --file <path>", file=sys.stderr)
+        return 1
+
+    node, status, headers, body = request_with_failover(
+        nodes, "PUT", lambda b: kv_url(b, args.key, "w", args.w), data=payload, timeout=args.timeout
+    )
+    if status == 200:
+        if args.meta:
+            print_meta(node, headers, stream=sys.stdout)
+        else:
+            print("OK")
+        return 0
+    print(f"HTTP {status}: {body.decode('utf-8', errors='replace')}", file=sys.stderr)
+    return 1
+
+
+def cmd_get(args, nodes: list[str]) -> int:
+    node, status, headers, body = request_with_failover(
+        nodes, "GET", lambda b: kv_url(b, args.key, "r", args.r), timeout=args.timeout
+    )
+    if status == 200:
+        if args.meta:
+            print_meta(node, headers, stream=sys.stderr)
+        if args.out:
+            with open(args.out, "wb") as f:
+                f.write(body)
+        else:
+            sys.stdout.buffer.write(body)
+            if not args.raw and (not body or not body.endswith(b"\n")):
+                sys.stdout.buffer.write(b"\n")
+            sys.stdout.buffer.flush()
+        return 0
+    if status == 404:
+        print(f"not found: {args.key}", file=sys.stderr)
+        return 1
+    print(f"HTTP {status}: {body.decode('utf-8', errors='replace')}", file=sys.stderr)
+    return 1
+
+
+def cmd_head(args, nodes: list[str]) -> int:
+    node, status, headers, body = request_with_failover(
+        nodes, "HEAD", lambda b: kv_url(b, args.key, "r", args.r), timeout=args.timeout
+    )
+    if status == 200:
+        lower = {k.lower(): v for k, v in headers.items()}
+        clen = lower.get("content-length", "?")
+        print_meta(node, headers, stream=sys.stdout)
+        print(f"content-length={clen}")
+        return 0
+    if status == 404:
+        print(f"not found: {args.key}", file=sys.stderr)
+        return 1
+    print(f"HTTP {status}: {body.decode('utf-8', errors='replace')}", file=sys.stderr)
+    return 1
+
+
+def cmd_del(args, nodes: list[str]) -> int:
+    node, status, headers, body = request_with_failover(
+        nodes, "DELETE", lambda b: kv_url(b, args.key, "w", args.w), timeout=args.timeout
+    )
+    if status == 200:
+        if args.meta:
+            print_meta(node, headers, stream=sys.stdout)
+        else:
+            print("DELETED")
+        return 0
+    print(f"HTTP {status}: {body.decode('utf-8', errors='replace')}", file=sys.stderr)
+    return 1
+
+
+def fetch_status(url: str, timeout: float) -> tuple[str, dict | None, str | None]:
+    try:
+        with urllib.request.urlopen(f"{url}/admin/status", timeout=timeout) as resp:
+            return url, json.loads(resp.read().decode("utf-8")), None
+    except Exception as e:
+        return url, None, str(e)
+
+
+def cmd_status(args, nodes: list[str]) -> int:
+    with concurrent.futures.ThreadPoolExecutor(max_workers=len(nodes)) as pool:
+        results = list(pool.map(lambda u: fetch_status(u, args.timeout), nodes))
+
+    if args.json:
+        out = {u: (st if st is not None else {"error": err}) for u, st, err in results}
+        print(json.dumps(out, indent=2))
+        return 0 if any(st is not None for _, st, _ in results) else 1
+
+    header = f"{'ENDPOINT':<24} {'NODE':<8} {'STATE':<8} {'ENGINE':<10} {'N/R/W':<7} {'KEYS':>7} {'HINTS':>6} {'ALIVE':>7}"
+    print(header)
+    print("-" * len(header))
+    up_count = 0
+    for url, st, err in results:
+        if st is None:
+            print(f"{url:<24} {'-':<8} {'DOWN':<8} {'-':<10} {'-':<7} {'-':>7} {'-':>6} {'-':>7}")
+            continue
+        up_count += 1
+        members = st.get("membership", [])
+        alive = sum(1 for m in members if m.get("state") == "ALIVE")
+        nrw = f"{st.get('n')}/{st.get('r')}/{st.get('w')}"
+        eng = st.get("storageEngine", "?")
+        if st.get("rocksdbSync"):
+            eng += "+sync"
+        print(
+            f"{url:<24} {st.get('nodeId', '?'):<8} {'UP':<8} {eng:<10} {nrw:<7} "
+            f"{st.get('keyCount', 0):>7} {st.get('pendingHints', 0):>6} {f'{alive}/{len(members)}':>7}"
+        )
+    return 0 if up_count > 0 else 1
+
+
+def cmd_records(args, nodes: list[str]) -> int:
+    targets = [args.node.rstrip("/")] if args.node else nodes
+    q = urllib.parse.urlencode({"prefix": args.prefix or ""})
+    _, status, _, body = request_with_failover(
+        targets, "GET", lambda b: f"{b}/admin/records?{q}", timeout=args.timeout
+    )
+    if status != 200:
+        print(f"HTTP {status}: {body.decode('utf-8', errors='replace')}", file=sys.stderr)
+        return 1
+    data = json.loads(body.decode("utf-8"))
+    if args.json:
+        print(json.dumps(data, indent=2))
+        return 0
+    print(f"{'KEY':<32} {'TS':>8} {'COORD':<10} {'DEL':<6} {'SHA256(8B)'}")
+    print("-" * 76)
+    for k, rec in data.items():
+        print(
+            f"{k:<32} {rec['lamportTs']:>8} {rec['coordinatorId']:<10} "
+            f"{str(rec['deleted']):<6} {rec['valueHash']}"
+        )
+    return 0
+
+
+def cmd_health(args, nodes: list[str]) -> int:
+    with concurrent.futures.ThreadPoolExecutor(max_workers=len(nodes)) as pool:
+        results = list(pool.map(lambda u: fetch_status(u, args.timeout), nodes))
+    up = sum(1 for _, st, _ in results if st is not None)
+    print(f"Atoll cluster: {up}/{len(nodes)} coordinators reachable")
+    return 0 if up > 0 else 1
+
+
+def build_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(
+        prog="atoll",
+        description="Zero-dependency CLI for Atoll distributed KV clusters (auto failover + per-request quorums).",
+    )
+    p.add_argument(
+        "--nodes",
+        default=os.environ.get("ATOLL_NODES", DEFAULT_NODES),
+        help="Comma-separated coordinator URLs (env: ATOLL_NODES)",
+    )
+    p.add_argument("--timeout", type=float, default=5.0, help="Per-request timeout in seconds (default: 5)")
+    sub = p.add_subparsers(dest="cmd", required=True)
+
+    p_put = sub.add_parser("put", help="Write a key/value pair")
+    p_put.add_argument("key")
+    p_put.add_argument("value", nargs="?", help="Value string, or '-' to read from stdin")
+    p_put.add_argument("-f", "--file", help="Read raw payload bytes from file")
+    p_put.add_argument("-w", type=int, help="Per-request write quorum override (1..N)")
+    p_put.add_argument("--meta", action="store_true", help="Print Lamport version and quorum headers")
+    p_put.set_defaults(func=cmd_put)
+
+    p_get = sub.add_parser("get", help="Read a key")
+    p_get.add_argument("key")
+    p_get.add_argument("-r", type=int, help="Per-request read quorum override (1..N)")
+    p_get.add_argument("--meta", action="store_true", help="Print version headers to stderr")
+    p_get.add_argument("--raw", action="store_true", help="Do not append trailing newline")
+    p_get.add_argument("-o", "--out", help="Write raw payload bytes to file")
+    p_get.set_defaults(func=cmd_get)
+
+    p_head = sub.add_parser("head", help="Check key existence and Lamport version without payload")
+    p_head.add_argument("key")
+    p_head.add_argument("-r", type=int, help="Per-request read quorum override (1..N)")
+    p_head.set_defaults(func=cmd_head)
+
+    p_del = sub.add_parser("del", aliases=["delete", "rm"], help="Delete a key (writes LWW tombstone)")
+    p_del.add_argument("key")
+    p_del.add_argument("-w", type=int, help="Per-request write quorum override (1..N)")
+    p_del.add_argument("--meta", action="store_true", help="Print version headers")
+    p_del.set_defaults(func=cmd_del)
+
+    p_st = sub.add_parser("status", help="Inspect all cluster nodes, hints, and membership")
+    p_st.add_argument("--json", action="store_true", help="Output raw JSON")
+    p_st.set_defaults(func=cmd_status)
+
+    p_rec = sub.add_parser("records", help="List local replica key version digests on a node")
+    p_rec.add_argument("--prefix", default="", help="Key prefix filter")
+    p_rec.add_argument("--node", help="Specific node URL (defaults to first in --nodes)")
+    p_rec.add_argument("--json", action="store_true", help="Output raw JSON")
+    p_rec.set_defaults(func=cmd_records)
+
+    p_h = sub.add_parser("health", help="Quick reachability check across coordinators")
+    p_h.set_defaults(func=cmd_health)
+
+    p_v = sub.add_parser("version", help="Print CLI version")
+    p_v.set_defaults(func=lambda a, n: (print(f"atoll CLI v{VERSION}"), 0)[1])
+
+    return p
+
+
+def main() -> int:
+    parser = build_parser()
+    args = parser.parse_args()
+    nodes = parse_nodes(args.nodes)
+    return args.func(args, nodes)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

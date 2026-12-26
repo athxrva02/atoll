@@ -2,8 +2,11 @@ package io.atoll.api;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.head;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import io.atoll.config.AtollProperties;
@@ -89,6 +92,38 @@ class KvControllerTest {
 
     @Test
     void returns503WhenQuorumCannotBeMet() throws Exception {
-        underQuorum().perform(put("/kv/foo").content("bar")).andExpect(status().isServiceUnavailable());
+        underQuorum()
+                .perform(put("/kv/foo").content("bar"))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.error").value("quorum_not_met"))
+                .andExpect(jsonPath("$.required").value(2));
+    }
+
+    @Test
+    void returnsVersionHeadersAndSupportsHeadAndPerRequestQuorumOverride() throws Exception {
+        MockMvc mvc = underQuorum(); // default N=3, R=2, W=2 fails on 1 node, but ?w=1 / ?r=1 succeeds!
+        mvc.perform(put("/kv/tuned").param("w", "1").content("fast-write"))
+                .andExpect(status().isOk())
+                .andExpect(header().exists("ETag"))
+                .andExpect(header().string(KvController.HEADER_COORDINATOR, "node1"))
+                .andExpect(header().string(KvController.HEADER_QUORUM, "W=1/N=3"));
+
+        mvc.perform(head("/kv/tuned").param("r", "1"))
+                .andExpect(status().isOk())
+                .andExpect(header().exists(KvController.HEADER_LAMPORT_TS))
+                .andExpect(header().string(KvController.HEADER_QUORUM, "R=1/N=3"));
+
+        mvc.perform(get("/kv/tuned").param("r", "1"))
+                .andExpect(status().isOk())
+                .andExpect(content().string("fast-write"))
+                .andExpect(header().exists("ETag"));
+
+        // Invalid quorum (> N or < 1) returns 400 Bad Request with JSON error payload
+        mvc.perform(get("/kv/tuned").param("r", "99"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error").value("invalid_quorum"));
+        mvc.perform(put("/kv/tuned").param("w", "0").content("x"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error").value("invalid_quorum"));
     }
 }

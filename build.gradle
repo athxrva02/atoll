@@ -5,7 +5,7 @@ plugins {
 }
 
 group = 'io.atoll'
-version = '0.1.0-SNAPSHOT'
+version = '1.0.0'
 
 java {
     toolchain {
@@ -55,6 +55,17 @@ tasks.register('runBench', JavaExec) {
 tasks.register('printBenchClasspath') {
     doLast {
         println sourceSets.bench.runtimeClasspath.asPath
+    }
+}
+
+tasks.named('jar') {
+    // Emit only the single executable Spring Boot fat JAR (avoids *-plain.jar ambiguity in Docker/releases).
+    enabled = false
+}
+
+tasks.named('processResources') {
+    from('docs/openapi.yaml') {
+        into 'static'
     }
 }
 

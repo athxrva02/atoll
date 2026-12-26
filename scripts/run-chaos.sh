@@ -5,8 +5,8 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 OUT_DIR="$ROOT_DIR/docs/benchmarks/chaos"
 
-JDK21_BREW="/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home"
-export JAVA_HOME="${JAVA_HOME:-$([ -d "$JDK21_BREW" ] && echo "$JDK21_BREW" || /usr/libexec/java_home -v 21)}"
+# shellcheck disable=SC1091
+source "$ROOT_DIR/scripts/_java21.sh"
 
 mkdir -p "$OUT_DIR"
 
@@ -21,7 +21,7 @@ trap cleanup EXIT
 
 run_chaos() {
   # shellcheck disable=SC2086
-  "$JAVA_HOME/bin/java" -cp "$BENCH_CP" io.atoll.bench.ChaosRunner \
+  "$JAVA_BIN" -cp "$BENCH_CP" io.atoll.bench.ChaosRunner \
     "--out-dir=$OUT_DIR" \
     "--cluster-script=$ROOT_DIR/scripts/cluster-local.sh" \
     "$@"

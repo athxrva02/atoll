@@ -4,14 +4,14 @@
 
 **A masterless, Dynamo-inspired distributed key-value store in Java 21 — named after the ring-shaped coral island, backed by RocksDB, benchmarked with `HdrHistogram`, and verified under automated 5-node chaos.**
 
+[![CI](https://github.com/athxrva02/atoll/actions/workflows/ci.yml/badge.svg)](https://github.com/athxrva02/atoll/actions/workflows/ci.yml)
 [![Java 21](https://img.shields.io/badge/Java-21%20Virtual%20Threads-orange?logo=openjdk&logoColor=white)](https://openjdk.org/projects/jdk/21/)
 [![Spring Boot 3.4](https://img.shields.io/badge/Spring%20Boot-3.4-6DB33F?logo=springboot&logoColor=white)](https://spring.io/projects/spring-boot)
 [![RocksDB](https://img.shields.io/badge/Storage-RocksDB%20JNI-blue)](https://rocksdb.org/)
-[![Prometheus](https://img.shields.io/badge/Metrics-Micrometer%20%2F%20Prometheus-E6522C?logo=prometheus&logoColor=white)](https://prometheus.io/)
-[![Tests](https://img.shields.io/badge/Tests-79%20Passing%20%2B%20Chaos%20Suite-brightgreen)](#verified-under-chaos)
+[![OpenAPI 3.1](https://img.shields.io/badge/OpenAPI-3.1-85EA2D?logo=openapiinitiative&logoColor=black)](docs/openapi.yaml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-[**Performance & Optimizations**](#-performance--systems-engineering) · [**Chaos & Convergence**](#-verified-under-chaos) · [**Architecture**](#-architecture) · [**60-Second Quickstart**](#-60-second-quickstart) · [**Full Benchmark Report**](BENCHMARKS.md)
+[**Performance & Optimizations**](#-performance--systems-engineering) · [**Chaos & Convergence**](#-verified-under-chaos) · [**15-Second Quickstart**](#-15-second-quickstart) · [**API & CLI**](#-api-cli--configuration) · [**Full Benchmark Report**](BENCHMARKS.md)
 
 </div>
 
@@ -139,33 +139,36 @@ flowchart LR
 
 ---
 
-## 🚀 60-Second Quickstart
+## 🚀 15-Second Quickstart
 
-**Prerequisites:** JDK 21 (auto-pinned by `Makefile` on macOS). Docker is optional (needed only for Docker Compose / `ClusterIntegrationTest`).
-
-### 1. Build & Run All Tests
+### Option 1 — Instant 3-Node Cluster (Zero Clone, Zero Java Build)
+Pulls the pre-built multi-arch (`linux/amd64` + `linux/arm64`) RocksDB image from GHCR:
 ```bash
-make build      # Compiles + runs 79 unit, convergence-property, RocksDB, observability & integration tests
+curl -fsSLO https://raw.githubusercontent.com/athxrva02/atoll/main/docker-compose.quickstart.yml
+docker compose -f docker-compose.quickstart.yml up -d
 ```
 
-### 2. Spin Up a 3-Node Cluster & Try It Live
+### Option 2 — Install the Zero-Dependency `atoll` CLI (Auto-Failover + Quorum Tuning)
 ```bash
-# Option A: Docker Compose (ports 8081–8083)
-make up
-make demo             # PUT / GET / LWW / DELETE across coordinators
-make demo-resilience  # Kill node3 -> sloppy quorum -> restart -> hinted handoff
-make down
+curl -fsSL https://raw.githubusercontent.com/athxrva02/atoll/main/cli/atoll -o /usr/local/bin/atoll
+chmod +x /usr/local/bin/atoll
 
-# Option B: Native local 5-node RocksDB cluster (no Docker required, ports 8081–8085)
+atoll status                                # Live table of all nodes, hints & membership
+atoll put greeting "hello-atoll" -w 2 --meta # Write with W=2 & print ETag / Lamport TS
+atoll get greeting -r 2 --meta              # Read with R=2 (auto-fails over if node1 is down)
+atoll head greeting -r 1                    # Existence + Lamport version check without payload
+atoll del greeting -w 2                     # Replicated LWW tombstone delete
+```
+
+### Option 3 — Build & Run Locally (macOS & Linux, JDK 21)
+```bash
+make build                                  # Compile + run all unit, property, RocksDB & observability tests
 NODES=5 STORAGE_ENGINE=rocksdb ./scripts/cluster-local.sh up
-curl -X PUT -d 'hello-atoll' http://127.0.0.1:8081/kv/greeting
-curl http://127.0.0.1:8084/kv/greeting          # Read from a different coordinator
-curl http://127.0.0.1:8081/admin/status | jq    # Inspect ring, hints, RocksDB stats & counters
-curl http://127.0.0.1:8081/actuator/prometheus | grep atoll_
+./cli/atoll status                          # Inspect 5-node local cluster
 ./scripts/cluster-local.sh down
 ```
 
-### 3. Reproduce Every Benchmark, Chaos Run & Chart
+### Reproduce Every Benchmark, Chaos Run & Chart
 ```bash
 make bench        # Full 18-scenario Java 21 HdrHistogram matrix -> docs/benchmarks/optimized/
 make bench-warm   # 15s-warmup quorum matrix & storage durability study -> docs/benchmarks/warm-study/
@@ -175,16 +178,20 @@ make charts       # Regenerates all 4 SVG charts in docs/benchmarks/ (requires P
 
 ---
 
-## 🔌 API & Configuration
+## 🔌 API, CLI & Configuration
+
+Full machine-readable **OpenAPI 3.1** spec: [`docs/openapi.yaml`](docs/openapi.yaml) (also served live at `GET /openapi.yaml` on every node).
 
 | Endpoint | Description |
 |---|---|
-| `PUT /kv/{key}` | Write raw byte payload (`200 OK`, `503` if `W` quorum unreachable) |
-| `GET /kv/{key}` | LWW-resolved read (`200 OK`, `404` if absent/tombstoned, `503` if `R` unreachable) |
-| `DELETE /kv/{key}` | Writes LWW tombstone (`200 OK`, `503` if `W` unreachable) |
-| `GET /admin/status` | Live node ID, `(N, R, W)`, membership table, pending hints, RocksDB stats & metric counters |
-| `GET /admin/records?prefix=...` | Per-key `(lamportTs, coordinatorId, deleted, valueHash)` digest for convergence audits |
-| `GET /actuator/prometheus` | Prometheus metrics (`atoll_requests_seconds`, `atoll_replica_rpc_seconds`, hints, gossip, anti-entropy) |
+| `PUT /kv/{key}?w={1..N}` | Write raw bytes (`200`, `400` invalid quorum, `503` JSON quorum error). Returns `ETag`, `X-Atoll-Lamport-Ts`, `X-Atoll-Coordinator`, `X-Atoll-Quorum`. |
+| `GET /kv/{key}?r={1..N}` | LWW-resolved read with async read repair (`200` + version headers, `404` absent/tombstoned, `503` JSON). |
+| `HEAD /kv/{key}?r={1..N}` | Existence + `Content-Length` + Lamport version headers without payload transfer. |
+| `DELETE /kv/{key}?w={1..N}` | Writes replicated LWW tombstone (`200` + version headers, `503` JSON). |
+| `GET /openapi.yaml` | Serves the OpenAPI 3.1.0 contract directly from any node. |
+| `GET /admin/status` | Live node ID, `(N, R, W)`, membership table, pending hints, RocksDB stats & counters. |
+| `GET /admin/records?prefix=...` | Per-key `(lamportTs, coordinatorId, deleted, valueHash)` digest for convergence audits. |
+| `GET /actuator/prometheus` | Prometheus scrape endpoint (`atoll_requests_seconds`, `atoll_replica_rpc_seconds`, hints, gossip, anti-entropy). |
 
 <details>
 <summary><b>⚙️ Environment Variables & Docker Bench Profiles</b></summary>

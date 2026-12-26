@@ -1,0 +1,311 @@
+openapi: 3.1.0
+info:
+  title: Atoll Distributed Key-Value Store API
+  version: 1.0.0
+  summary: Masterless Dynamo-inspired distributed KV store with tunable (N, R, W) quorums.
+  description: |
+    Client, operational, and chaos-testing HTTP API for **Atoll**.
+    Any node in the cluster can act as a request coordinator. Every key-value operation
+    supports optional per-request quorum overrides (`?r=` / `?w=`) and returns Lamport
+    logical-clock version headers (`ETag`, `X-Atoll-Lamport-Ts`, `X-Atoll-Coordinator`,
+    `X-Atoll-Quorum`).
+  license:
+    name: MIT
+    url: https://opensource.org/licenses/MIT
+servers:
+  - url: http://localhost:8081
+    description: Local node1 coordinator
+  - url: http://localhost:8082
+    description: Local node2 coordinator
+  - url: http://localhost:8083
+    description: Local node3 coordinator
+
+tags:
+  - name: kv
+    description: Client-facing key-value operations
+  - name: admin
+    description: Cluster topology, convergence digest, and chaos controls
+  - name: observability
+    description: Health and Prometheus telemetry
+
+paths:
+  /kv/{key}:
+    parameters:
+      - name: key
+        in: path
+        required: true
+        description: Key identifier (single path segment).
+        schema:
+          type: string
+          minLength: 1
+          example: user:42
+    get:
+      tags: [kv]
+      summary: Read a key with LWW resolution and async read repair
+      parameters:
+        - name: r
+          in: query
+          required: false
+          description: Optional per-request read quorum override (1 <= r <= N).
+          schema:
+            type: integer
+            minimum: 1
+      responses:
+        '200':
+          description: Key found; returns raw value bytes.
+          headers:
+            ETag:
+              description: Quoted version tag `"<lamportTs>-<coordinatorId>"`.
+              schema: { type: string }
+            X-Atoll-Lamport-Ts:
+              description: Winning Lamport logical clock timestamp.
+              schema: { type: integer, format: int64 }
+            X-Atoll-Coordinator:
+              description: Coordinator node ID that stamped the winning version.
+              schema: { type: string }
+            X-Atoll-Quorum:
+              description: Effective read quorum used (e.g., `R=2/N=3`).
+              schema: { type: string }
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        '400':
+          description: Invalid `r` quorum parameter.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '404':
+          description: Key absent or resolved to a tombstone.
+        '503':
+          description: Fewer than `R` healthy replicas responded.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/QuorumErrorResponse' }
+
+    head:
+      tags: [kv]
+      summary: Check key existence and version metadata without fetching payload
+      parameters:
+        - name: r
+          in: query
+          required: false
+          description: Optional per-request read quorum override (1 <= r <= N).
+          schema:
+            type: integer
+            minimum: 1
+      responses:
+        '200':
+          description: Key exists; headers carry version metadata and Content-Length.
+          headers:
+            ETag: { schema: { type: string } }
+            X-Atoll-Lamport-Ts: { schema: { type: integer, format: int64 } }
+            X-Atoll-Coordinator: { schema: { type: string } }
+            X-Atoll-Quorum: { schema: { type: string } }
+        '400':
+          description: Invalid `r` quorum parameter.
+        '404':
+          description: Key absent or tombstoned.
+        '503':
+          description: Read quorum not met.
+
+    put:
+      tags: [kv]
+      summary: Write a raw value payload with Lamport LWW versioning
+      parameters:
+        - name: w
+          in: query
+          required: false
+          description: Optional per-request write quorum override (1 <= w <= N).
+          schema:
+            type: integer
+            minimum: 1
+      requestBody:
+        required: true
+        description: Arbitrary raw byte payload (any Content-Type accepted).
+        content:
+          application/octet-stream:
+            schema:
+              type: string
+              format: binary
+          text/plain:
+            schema:
+              type: string
+      responses:
+        '200':
+          description: Write acknowledged by at least `W` replicas (sloppy quorum).
+          headers:
+            ETag: { schema: { type: string } }
+            X-Atoll-Lamport-Ts: { schema: { type: integer, format: int64 } }
+            X-Atoll-Coordinator: { schema: { type: string } }
+            X-Atoll-Quorum: { schema: { type: string } }
+        '400':
+          description: Invalid `w` quorum parameter.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '503':
+          description: Fewer than `W` replicas acknowledged the write.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/QuorumErrorResponse' }
+
+    delete:
+      tags: [kv]
+      summary: Delete a key by writing a replicated LWW tombstone
+      parameters:
+        - name: w
+          in: query
+          required: false
+          description: Optional per-request write quorum override (1 <= w <= N).
+          schema:
+            type: integer
+            minimum: 1
+      responses:
+        '200':
+          description: Tombstone acknowledged by at least `W` replicas.
+          headers:
+            ETag: { schema: { type: string } }
+            X-Atoll-Lamport-Ts: { schema: { type: integer, format: int64 } }
+            X-Atoll-Coordinator: { schema: { type: string } }
+            X-Atoll-Quorum: { schema: { type: string } }
+        '400':
+          description: Invalid `w` quorum parameter.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '503':
+          description: Write quorum not met.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/QuorumErrorResponse' }
+
+  /admin/status:
+    get:
+      tags: [admin]
+      summary: Inspect node topology, membership table, hint queue, and RocksDB stats
+      responses:
+        '200':
+          description: Node status snapshot.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/NodeStatus' }
+
+  /admin/records:
+    get:
+      tags: [admin]
+      summary: Snapshot local replica version digests for convergence verification
+      parameters:
+        - name: prefix
+          in: query
+          required: false
+          schema: { type: string, default: '' }
+      responses:
+        '200':
+          description: Map of key to version + truncated SHA-256 value digest.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties:
+                  $ref: '#/components/schemas/RecordDigest'
+
+  /admin/chaos/partition:
+    post:
+      tags: [admin]
+      summary: Inject peer network partitions or RPC latency/jitter (requires CHAOS_ENABLED=true)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                blockedPeers:
+                  type: array
+                  items: { type: string }
+                latencyMs: { type: integer, format: int64, default: 0 }
+                jitterMs: { type: integer, format: int64, default: 0 }
+      responses:
+        '200':
+          description: Updated chaos state.
+        '403':
+          description: Chaos fault injection is disabled.
+
+  /admin/chaos/heal:
+    post:
+      tags: [admin]
+      summary: Clear all injected partitions and delays (requires CHAOS_ENABLED=true)
+      responses:
+        '200':
+          description: Chaos state cleared.
+        '403':
+          description: Chaos fault injection is disabled.
+
+  /actuator/health:
+    get:
+      tags: [observability]
+      summary: Spring Boot Actuator health probe
+      responses:
+        '200':
+          description: Node is UP.
+
+  /actuator/prometheus:
+    get:
+      tags: [observability]
+      summary: Prometheus scrape endpoint (`atoll_*` timers, counters, and gauges)
+      responses:
+        '200':
+          description: Prometheus text exposition format.
+          content:
+            text/plain:
+              schema: { type: string }
+
+components:
+  schemas:
+    ErrorResponse:
+      type: object
+      properties:
+        error: { type: string }
+        message: { type: string }
+    QuorumErrorResponse:
+      type: object
+      properties:
+        error: { type: string, example: quorum_not_met }
+        required: { type: integer }
+        available: { type: integer }
+        message: { type: string }
+    RecordDigest:
+      type: object
+      properties:
+        lamportTs: { type: integer, format: int64 }
+        coordinatorId: { type: string }
+        deleted: { type: boolean }
+        valueHash: { type: string }
+    NodeStatus:
+      type: object
+      properties:
+        nodeId: { type: string }
+        address: { type: string }
+        storageEngine: { type: string, enum: [rocksdb, inmemory] }
+        rocksdbSync: { type: boolean }
+        n: { type: integer }
+        r: { type: integer }
+        w: { type: integer }
+        vnodes: { type: integer }
+        keyCount: { type: integer, format: int64 }
+        pendingHints: { type: integer }
+        membership:
+          type: array
+          items:
+            type: object
+            properties:
+              address: { type: string }
+              state: { type: string, enum: [ALIVE, SUSPECT, DEAD] }
+              heartbeat: { type: integer, format: int64 }
+              incarnation: { type: integer, format: int64 }
+        metrics:
+          type: object
+        storageStats:
+          type: object

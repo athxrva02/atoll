@@ -97,23 +97,53 @@ public class Coordinator {
         this.metrics = metrics;
     }
 
+    public int n() {
+        return n;
+    }
+
+    public int r() {
+        return r;
+    }
+
+    public int w() {
+        return w;
+    }
+
     public void put(String key, byte[] value) {
-        write(key, Record.value(value, clock.tick(), coordinatorId));
+        putWithQuorum(key, value, null);
+    }
+
+    public WriteResult putWithQuorum(String key, byte[] value, Integer wOverride) {
+        int effectiveW = resolveQuorum("w", wOverride, w);
+        Record rec = Record.value(value, clock.tick(), coordinatorId);
+        return write(key, rec, effectiveW);
     }
 
     public void delete(String key) {
-        write(key, Record.tombstone(clock.tick(), coordinatorId));
+        deleteWithQuorum(key, null);
+    }
+
+    public WriteResult deleteWithQuorum(String key, Integer wOverride) {
+        int effectiveW = resolveQuorum("w", wOverride, w);
+        Record rec = Record.tombstone(clock.tick(), coordinatorId);
+        return write(key, rec, effectiveW);
     }
 
     /** Returns the value, or empty if the key is absent or resolves to a tombstone (→ 404). */
     public Optional<byte[]> get(String key) {
+        return getWithQuorum(key, null).map(ReadResult::value);
+    }
+
+    /** Returns the value and winning version metadata, supporting an optional per-request R override. */
+    public Optional<ReadResult> getWithQuorum(String key, Integer rOverride) {
+        int effectiveR = resolveQuorum("r", rOverride, r);
         List<Node> targets = availableTargets(key);
         List<CompletableFuture<NodeRead>> reads = new ArrayList<>(targets.size());
         for (Node node : targets) {
             reads.add(CompletableFuture.supplyAsync(() -> new NodeRead(node, readReplica(node, key)), executor));
         }
 
-        List<NodeRead> responses = join(QuorumCollector.collect(reads, r));
+        List<NodeRead> responses = join(QuorumCollector.collect(reads, effectiveR));
         List<Record> present = new ArrayList<>(responses.size());
         for (NodeRead nr : responses) {
             if (nr.record().isPresent()) {
@@ -126,10 +156,11 @@ public class Coordinator {
         Optional<Record> winner = LwwResolver.resolve(present);
         winner.ifPresent(wRec -> readRepair(key, wRec, responses));
 
-        return winner.filter(record -> !record.deleted()).map(Record::value);
+        return winner.filter(record -> !record.deleted())
+                .map(rec -> new ReadResult(rec.value(), rec.lamportTs(), rec.coordinatorId(), effectiveR, n));
     }
 
-    private void write(String key, Record record) {
+    private WriteResult write(String key, Record record, int effectiveW) {
         List<Node> ordered = clockwiseNodes(key);
         int intendedCount = Math.min(n, ordered.size());
         List<Node> intended = ordered.subList(0, intendedCount);
@@ -158,7 +189,19 @@ public class Coordinator {
                     executor));
         }
 
-        join(QuorumCollector.collect(writes, w));
+        join(QuorumCollector.collect(writes, effectiveW));
+        return new WriteResult(record.lamportTs(), record.coordinatorId(), effectiveW, n);
+    }
+
+    private int resolveQuorum(String param, Integer override, int defaultValue) {
+        if (override == null) {
+            return defaultValue;
+        }
+        if (override < 1 || override > n) {
+            throw new IllegalArgumentException(
+                    "Invalid quorum parameter '" + param + "=" + override + "': must be between 1 and N=" + n);
+        }
+        return override;
     }
 
     /** First N available nodes clockwise from the key (sloppy quorum set). */
@@ -262,4 +305,10 @@ public class Coordinator {
 
     /** A replica's response to a read: the node and the record it returned (empty = absent). */
     private record NodeRead(Node node, Optional<Record> record) {}
+
+    /** Version and quorum metadata returned from a coordinated read. */
+    public record ReadResult(byte[] value, long lamportTs, String coordinatorId, int rUsed, int n) {}
+
+    /** Version and quorum metadata returned from a coordinated write or delete. */
+    public record WriteResult(long lamportTs, String coordinatorId, int wUsed, int n) {}
 }
